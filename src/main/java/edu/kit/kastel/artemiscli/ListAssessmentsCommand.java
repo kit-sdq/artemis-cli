@@ -12,6 +12,7 @@ import edu.kit.kastel.sdq.artemis4j.client.ResultDTO;
 import edu.kit.kastel.sdq.artemis4j.client.TextSubmissionDTO;
 import edu.kit.kastel.sdq.artemis4j.client.UserDTO;
 import edu.kit.kastel.sdq.artemis4j.grading.CorrectionRound;
+import edu.kit.kastel.sdq.artemis4j.grading.Course;
 import edu.kit.kastel.sdq.artemis4j.grading.Exercise;
 import edu.kit.kastel.sdq.artemis4j.grading.ProgrammingExercise;
 import edu.kit.kastel.sdq.artemis4j.grading.ProgrammingSubmission;
@@ -58,7 +59,7 @@ public class ListAssessmentsCommand implements Command {
     @CommandLine.Mixin
     private OutputOptions output;
 
-    private record AssessmentRow(
+    record AssessmentRow(
         long assessmentId,
         long submissionId,
         long participationId,
@@ -111,18 +112,24 @@ public class ListAssessmentsCommand implements Command {
             this.exerciseName
         );
 
+        List<AssessmentRow> rows = findRows(course, exercise, this.student, this.onlyReview);
+        this.output.write(rows, AssessmentRow.class, ListAssessmentsCommand::toTable);
+    }
+
+    static List<AssessmentRow> findRows(Course course, Exercise exercise, String student, boolean onlyReview)
+        throws ArtemisNetworkException, InterruptedException, ExecutionException {
         ExerciseData data = fetchData(exercise);
         List<AssessmentRow> rows = data.submissions().stream()
-            .filter(submission -> this.student == null || matchesStudent(submission.participation(), this.student))
+            .filter(submission -> student == null || matchesStudent(submission.participation(), student))
             .flatMap(submission -> toRows(submission, data.maxPoints()))
             .sorted(Comparator.comparing(AssessmentRow::studentLogin))
             .toList();
 
-        if (this.onlyReview) {
+        if (onlyReview) {
             rows = reviewedRows(course.getConnection().getClient(), rows);
         }
 
-        this.output.write(rows, AssessmentRow.class, ListAssessmentsCommand::toTable);
+        return rows;
     }
 
     private static List<AssessmentRow> reviewedRows(ArtemisClient client, List<AssessmentRow> rows) throws InterruptedException, ExecutionException {

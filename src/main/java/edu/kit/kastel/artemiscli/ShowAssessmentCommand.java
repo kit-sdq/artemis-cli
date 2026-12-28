@@ -7,6 +7,7 @@ import edu.kit.kastel.sdq.artemis4j.grading.PackedAssessment;
 import edu.kit.kastel.sdq.artemis4j.grading.ProgrammingExercise;
 import edu.kit.kastel.sdq.artemis4j.grading.UserIdentifier;
 import edu.kit.kastel.sdq.artemis4j.grading.location.LineColumn;
+import edu.kit.kastel.sdq.artemis4j.grading.metajson.AnnotationMappingException;
 import edu.kit.kastel.sdq.artemis4j.grading.penalty.GradingConfig;
 import picocli.CommandLine;
 
@@ -38,7 +39,7 @@ public class ShowAssessmentCommand implements Command {
     @CommandLine.Mixin
     private OutputOptions output;
 
-    private record AnnotationRow(
+    record AnnotationRow(
         String uuid,
         String mistakeType,
         String filePath,
@@ -84,29 +85,38 @@ public class ShowAssessmentCommand implements Command {
         ProgrammingExercise exercise = ArtemisUtil.findExercise(this.parent.course(), this.exerciseName);
         GradingConfig config = GradingConfig.readFromString(Files.readString(this.configFile), exercise);
 
-        List<AnnotationRow> rows = this.findAssessment(exercise, config)
-            .openWithoutLock(config)
+        List<AnnotationRow> rows = annotationRows(this.findAssessment(exercise, config), config);
+
+        this.output.write(rows, AnnotationRow.class, ShowAssessmentCommand::toTable);
+    }
+
+    static List<AnnotationRow> annotationRows(PackedAssessment assessment, GradingConfig config)
+        throws ArtemisNetworkException, AnnotationMappingException {
+        return assessment.openWithoutLock(config)
             .getAnnotations(true)
             .stream()
             .sorted(Comparator.comparing(Annotation::getLocation))
             .map(AnnotationRow::of)
             .toList();
-
-        this.output.write(rows, AnnotationRow.class, ShowAssessmentCommand::toTable);
     }
 
-    private PackedAssessment findAssessment(ProgrammingExercise exercise, GradingConfig config) throws ArtemisNetworkException {
+    static Stream<PackedAssessment> manualAssessments(ProgrammingExercise exercise, GradingConfig config) throws ArtemisNetworkException {
         return exercise.fetchAllSubmissions().stream()
             // artemis4j requires the review round for review configs
             .flatMap(submission -> config.isReview()
                 ? Stream.of(submission.getReviewAssessment())
                 : Stream.of(submission.getFirstRoundAssessment(), submission.getSecondRoundAssessment()))
-            .filter(assessment -> assessment != null && assessment.result().id() == this.assessmentId)
+            .filter(Objects::nonNull);
+    }
+
+    private PackedAssessment findAssessment(ProgrammingExercise exercise, GradingConfig config) throws ArtemisNetworkException {
+        return manualAssessments(exercise, config)
+            .filter(assessment -> assessment.result().id() == this.assessmentId)
             .findFirst()
             .orElseThrow(() -> new IllegalStateException("Failed to find the assessment %d in '%s'".formatted(this.assessmentId, exercise.getTitle())));
     }
 
-    private static String toTable(List<AnnotationRow> rows) {
+    static String toTable(List<AnnotationRow> rows) {
         String header = ROW_FORMAT.formatted("TYPE", "FILE", "LINES", "SOURCE", "CREATED BY", "SUPPRESSED BY", "MESSAGE", "SCORE");
 
         return header + rows.stream()

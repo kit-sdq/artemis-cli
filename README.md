@@ -81,3 +81,12 @@ $ java -jar artemis-cli.jar --course=1 --password=abc123 --username=uxxxx show-a
 ```
 
 It supports `--format` and `--output` like `list-assessments`.
+
+## Exporting assessments
+
+The annotations of many assessments can be exported at once, with one row per annotation. For example all assessments that have been changed in a review:
+```bash
+$ java -jar artemis-cli.jar --course=1 --password=abc123 --username=uxxxx export-assessments --exercise=12 --config=config.json --review --format=csv --output=reviews.csv
+```
+
+It supports the `--student` and `--review` options of `list-assessments`.
