@@ -2,10 +2,14 @@ package edu.kit.kastel.artemiscli;
 
 import edu.kit.kastel.sdq.artemis4j.ArtemisNetworkException;
 import edu.kit.kastel.sdq.artemis4j.grading.Course;
+import edu.kit.kastel.sdq.artemis4j.grading.Exercise;
 import edu.kit.kastel.sdq.artemis4j.grading.ProgrammingExercise;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 public final class ArtemisUtil {
@@ -23,20 +27,24 @@ public final class ArtemisUtil {
     }
 
     public static ProgrammingExercise findExercise(Course course, String name) throws ArtemisNetworkException {
-        if (name == null) {
-            return null;
-        }
+        return findExercise(allProgrammingExercises(course), name);
+    }
 
-        List<String> availableExercises = new ArrayList<>();
+    public static <E extends Exercise> E findExercise(Stream<E> exercises, String name) {
+        List<E> available = exercises.toList();
 
-        for (var exercise : allProgrammingExercises(course).toList()) {
-            if (List.of(exercise.getShortName(), exercise.getTitle(), "" + exercise.getId()).contains(name.toLowerCase())) {
-                return exercise;
-            }
-            availableExercises.add(exercise.getShortName());
-        }
+        return available.stream()
+            .filter(exercise -> exerciseNames(exercise).contains(name.toLowerCase()))
+            .findFirst()
+            .orElseThrow(() -> new IllegalStateException("Failed to find exercise with name \"%s\", available: %s"
+                .formatted(name, available.stream().map(exercise -> "\"%s\" (%d, \"%s\")".formatted(exercise.getTitle(), exercise.getId(), exercise.getShortName())).toList())));
+    }
 
-        throw new IllegalStateException("Failed to find exercise with name \"%s\", available: %s".formatted(name, availableExercises));
+    private static Set<String> exerciseNames(Exercise exercise) {
+        return Stream.of(exercise.getTitle(), "" + exercise.getId(), exercise.getShortName())
+            .filter(Objects::nonNull)
+            .map(String::toLowerCase)
+            .collect(Collectors.toSet());
     }
 
 

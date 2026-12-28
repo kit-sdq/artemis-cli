@@ -12,6 +12,8 @@ The tool supports the following use-cases:
 - [x] List currently locked submissions
 - [x] Unlock all or specific locked submissions
 - [x] List repository urls for users/submissions
+- [x] List the manual assessments of an exercise
+- [x] Show the annotations of an assessment
 
 ## Building
 
@@ -58,3 +60,33 @@ If the script lands in a loop or does not finish, it will be terminated after 30
 
 An example script can be found in the root of the repository, it is called
 `validate_submission.py`.
+
+## Listing assessments
+
+The manual assessments of a programming or text exercise can be listed like this (requires instructor permissions):
+```bash
+$ java -jar artemis-cli.jar --course=1 --password=abc123 --username=uxxxx list-assessments --exercise=12 --student=uabcd
+```
+
+The `--student` option is optional and accepts the username, the artemis id or a part of the name.
+With `--review` only the assessments that have been changed in a review (that have suppressed annotations) are listed.
+
+With `--format=json` or `--format=csv` the assessments can be exported, and `--output=<file>` writes them into a file instead of stdout.
+
+## Showing an assessment
+
+The annotations of an assessment of a programming exercise can be shown like this, where `1234` is the assessment id from `list-assessments`:
+```bash
+$ java -jar artemis-cli.jar --course=1 --password=abc123 --username=uxxxx show-assessment --exercise=12 --config=config.json 1234
+```
+
+It supports `--format` and `--output` like `list-assessments`.
+
+## Exporting assessments
+
+The annotations of many assessments can be exported at once, with one row per annotation. For example all assessments that have been changed in a review:
+```bash
+$ java -jar artemis-cli.jar --course=1 --password=abc123 --username=uxxxx export-assessments --exercise=12 --config=config.json --review --format=csv --output=reviews.csv
+```
+
+It supports the `--student` and `--review` options of `list-assessments`.

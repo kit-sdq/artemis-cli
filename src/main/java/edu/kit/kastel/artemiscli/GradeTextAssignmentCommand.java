@@ -1,18 +1,14 @@
 package edu.kit.kastel.artemiscli;
 
-import edu.kit.kastel.sdq.artemis4j.ArtemisNetworkException;
-import edu.kit.kastel.sdq.artemis4j.grading.Course;
 import edu.kit.kastel.sdq.artemis4j.grading.TextExercise;
 import picocli.CommandLine;
 
 import java.io.BufferedWriter;
 import java.io.OutputStreamWriter;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashSet;
-import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 
@@ -113,7 +109,7 @@ public class GradeTextAssignmentCommand implements Command {
 
     @Override
     public void execute() throws Exception {
-        TextExercise exercise = findExercise(this.parent.course(), this.exerciseName);
+        TextExercise exercise = ArtemisUtil.findExercise(this.parent.course().getTextExercises().stream(), this.exerciseName);
 
         if (this.validRegexes == null && this.command == null) {
             System.out.println("Warning: No regex or command for valid submissions provided, all submissions will be ignored.");
@@ -157,29 +153,5 @@ public class GradeTextAssignmentCommand implements Command {
                 }
             }
         }
-    }
-
-    private static TextExercise findExercise(Course course, String name) throws ArtemisNetworkException {
-        if (name == null) {
-            return null;
-        }
-
-        List<String> availableExercises = new ArrayList<>();
-
-        for (var exercise : course.getTextExercises()) {
-            if (name.equalsIgnoreCase(exercise.getShortName()) || name.equalsIgnoreCase(exercise.getTitle()) || name.equalsIgnoreCase("" + exercise.getId())) {
-                return exercise;
-            }
-
-            if (exercise.getShortName() != null) {
-                availableExercises.add(exercise.getShortName());
-            } else if (exercise.getTitle() != null) {
-                availableExercises.add(exercise.getTitle());
-            } else {
-                availableExercises.add("" + exercise.getId());
-            }
-        }
-
-        throw new IllegalStateException("Failed to find exercise with name \"%s\", available: %s".formatted(name, availableExercises));
     }
 }
