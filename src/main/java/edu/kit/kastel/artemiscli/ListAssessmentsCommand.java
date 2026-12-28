@@ -1,26 +1,36 @@
 package edu.kit.kastel.artemiscli;
 
 import edu.kit.kastel.sdq.artemis4j.ArtemisNetworkException;
+import edu.kit.kastel.sdq.artemis4j.client.ArtemisClient;
+import edu.kit.kastel.sdq.artemis4j.client.ArtemisRequest;
 import edu.kit.kastel.sdq.artemis4j.client.AssessmentType;
+import edu.kit.kastel.sdq.artemis4j.client.FeedbackDTO;
+import edu.kit.kastel.sdq.artemis4j.client.FeedbackType;
+import edu.kit.kastel.sdq.artemis4j.client.ParticipationDTO;
+import edu.kit.kastel.sdq.artemis4j.client.ProgrammingSubmissionDTO;
 import edu.kit.kastel.sdq.artemis4j.client.ResultDTO;
+import edu.kit.kastel.sdq.artemis4j.client.TextSubmissionDTO;
+import edu.kit.kastel.sdq.artemis4j.client.UserDTO;
 import edu.kit.kastel.sdq.artemis4j.grading.CorrectionRound;
 import edu.kit.kastel.sdq.artemis4j.grading.Exercise;
-import edu.kit.kastel.sdq.artemis4j.grading.Participation;
 import edu.kit.kastel.sdq.artemis4j.grading.ProgrammingExercise;
 import edu.kit.kastel.sdq.artemis4j.grading.ProgrammingSubmission;
 import edu.kit.kastel.sdq.artemis4j.grading.ProgrammingSubmissionWithResults;
 import edu.kit.kastel.sdq.artemis4j.grading.TextExercise;
-import edu.kit.kastel.sdq.artemis4j.grading.TextSubmission;
-import edu.kit.kastel.sdq.artemis4j.grading.User;
 import picocli.CommandLine;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executors;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -31,6 +41,8 @@ public class ListAssessmentsCommand implements Command {
     private static final DateTimeFormatter DATE_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(ZoneId.systemDefault());
     private static final String ROW_FORMAT = "%-10s  %-10s  %-35s  %-35s  %-6s  %-13s  %s%n";
 
+    private static final int PARALLEL_REQUESTS = 8;
+
     @CommandLine.ParentCommand
     private Main parent;
 
@@ -40,7 +52,7 @@ public class ListAssessmentsCommand implements Command {
     @CommandLine.Option(names = {"--student"}, description = "Only show assessments of this student. Either the username, the artemis id or a part of the name.")
     private String student;
 
-    @CommandLine.Option(names = {"--review"}, description = "Only show assessments that have a review round, these are the ones of the second correction round.")
+    @CommandLine.Option(names = {"--review"}, description = "Only show assessments that have been changed in a review, i.e. that have suppressed annotations.")
     private boolean onlyReview;
 
     @CommandLine.Mixin
@@ -68,19 +80,23 @@ public class ListAssessmentsCommand implements Command {
     ) {
     }
 
-    private record Submission(long id, ZonedDateTime submissionDate, Participation participation, List<ResultDTO> results) {
+    // This uses the DTOs, because artemis4j's User does not expose the full name of a user
+    private record Submission(long id, ZonedDateTime submissionDate, ParticipationDTO participation, List<ResultDTO> results) {
         private Submission {
             // only manual results have an assessor
             results = results.stream().filter(result -> result != null && result.assessor() != null).toList();
         }
 
-        private static Submission of(TextSubmission submission) {
+        private static Submission of(TextSubmissionDTO submission) {
             // text exercises of a course only have one correction round, so the latest result is sufficient
-            return new Submission(submission.getId(), submission.getSubmissionDate(), submission.getParticipation(), submission.getLatestResult().stream().toList());
+            var results = Objects.requireNonNullElse(submission.results(), List.<ResultDTO>of());
+            var latestResult = results.subList(Math.max(0, results.size() - 1), results.size());
+
+            return new Submission(submission.id(), submission.submissionDate(), submission.participation(), latestResult);
         }
 
-        private static Submission of(ProgrammingSubmission submission) {
-            return new Submission(submission.getId(), submission.getSubmissionDate(), submission.getParticipation(), submission.getDTO().nonAutomaticResults());
+        private static Submission of(ProgrammingSubmissionDTO submission) {
+            return new Submission(submission.id(), submission.submissionDate(), submission.participation(), submission.nonAutomaticResults());
         }
     }
 
@@ -99,33 +115,80 @@ public class ListAssessmentsCommand implements Command {
         List<AssessmentRow> rows = data.submissions().stream()
             .filter(submission -> this.student == null || matchesStudent(submission.participation(), this.student))
             .flatMap(submission -> toRows(submission, data.maxPoints()))
-            // the review round works on the result of the second round
-            .filter(row -> !this.onlyReview || row.round() == CorrectionRound.SECOND)
             .sorted(Comparator.comparing(AssessmentRow::studentLogin))
             .toList();
+
+        if (this.onlyReview) {
+            rows = reviewedRows(course.getConnection().getClient(), rows);
+        }
 
         this.output.write(rows, AssessmentRow.class, ListAssessmentsCommand::toTable);
     }
 
+    private static List<AssessmentRow> reviewedRows(ArtemisClient client, List<AssessmentRow> rows) throws InterruptedException, ExecutionException {
+        // the review round works on the result of the second round
+        List<AssessmentRow> secondRound = rows.stream().filter(row -> row.round() == CorrectionRound.SECOND).toList();
+        System.err.printf("Checking %d assessment(s) of the second round for changes...%n", secondRound.size());
+
+        // every assessment needs at least one request, so they are checked in parallel
+        try (var executor = Executors.newFixedThreadPool(PARALLEL_REQUESTS)) {
+            var checks = executor.invokeAll(secondRound.stream()
+                .<Callable<Boolean>>map(row -> () -> hasSuppressedAnnotation(client, row))
+                .toList());
+
+            List<AssessmentRow> reviewed = new ArrayList<>();
+            for (int i = 0; i < secondRound.size(); i++) {
+                if (checks.get(i).get()) {
+                    reviewed.add(secondRound.get(i));
+                }
+            }
+
+            return reviewed;
+        }
+    }
+
+    private static boolean hasSuppressedAnnotation(ArtemisClient client, AssessmentRow row) throws ArtemisNetworkException {
+        // The annotations are stored as JSON in special feedbacks. artemis4j would also load all other long feedbacks,
+        // and needs a grading config to parse the annotations, so they are read directly.
+        FeedbackDTO[] feedbacks = ArtemisRequest.get()
+            .path(List.of("assessment", "participations", row.participationId(), "results", row.assessmentId(), "details"))
+            .executeAndDecode(client, FeedbackDTO[].class);
+
+        for (FeedbackDTO feedback : feedbacks) {
+            if (feedback.type() != FeedbackType.MANUAL_UNREFERENCED || !"CLIENT_DATA".equals(feedback.text())) {
+                continue;
+            }
+
+            String json = Boolean.TRUE.equals(feedback.hasLongFeedbackText())
+                ? FeedbackDTO.fetchLongFeedback(client, feedback.id())
+                : feedback.detailText();
+            if (JsonMapper.shared().readTree(json).findValues("suppressedByUserLogin").stream().anyMatch(login -> !login.isNull())) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static Stream<AssessmentRow> toRows(Submission submission, double maxPoints) {
-        Participation participation = submission.participation();
-        User student = participation.getStudent().orElse(null);
+        ParticipationDTO participation = submission.participation();
+        UserDTO student = participation.student();
 
         // the n-th result belongs to the n-th correction round
         return IntStream.range(0, submission.results().size()).mapToObj(index -> {
             ResultDTO result = submission.results().get(index);
-            User assessor = new User(result.assessor());
+            UserDTO assessor = result.assessor();
 
             return new AssessmentRow(
                 result.id(),
                 submission.id(),
-                participation.getId(),
+                participation.id(),
                 submission.submissionDate(),
-                student == null ? null : student.getId(),
-                participation.toString(),
+                student == null ? null : student.id(),
+                login(participation),
                 student == null ? null : fullName(student),
-                assessor.getId(),
-                assessor.getLogin(),
+                assessor.id(),
+                assessor.login(),
                 fullName(assessor),
                 index == 0 ? CorrectionRound.FIRST : CorrectionRound.SECOND,
                 result.assessmentType(),
@@ -157,12 +220,15 @@ public class ListAssessmentsCommand implements Command {
         return switch (exercise) {
             case TextExercise text -> new ExerciseData(
                 text.getMaxPoints(),
-                text.fetchSubmissions(0, false).stream().map(Submission::of).toList()
+                TextSubmissionDTO.fetchAll(text.getCourse().getConnection().getClient(), text.getId(), 0, false).stream()
+                    .map(Submission::of)
+                    .toList()
             );
             case ProgrammingExercise programming -> new ExerciseData(
                 programming.getMaxPoints(),
                 programming.fetchAllSubmissions().stream()
                     .map(ProgrammingSubmissionWithResults::getSubmission)
+                    .map(ProgrammingSubmission::getDTO)
                     .map(Submission::of)
                     .toList()
             );
@@ -170,19 +236,32 @@ public class ListAssessmentsCommand implements Command {
         };
     }
 
-    private static boolean matchesStudent(Participation participation, String searchTerm) {
-        // the participant identifier is the username for individual participations
-        return searchTerm.equalsIgnoreCase(participation.getParticipantIdentifier())
-            || participation.getStudent()
-                .map(user -> searchTerm.equals("" + user.getId()) || fullName(user).toLowerCase().contains(searchTerm.toLowerCase()))
-                .orElse(false);
+    private static boolean matchesStudent(ParticipationDTO participation, String searchTerm) {
+        UserDTO student = participation.student();
+
+        return searchTerm.equalsIgnoreCase(login(participation))
+            || student != null && (searchTerm.equals("" + student.id()) || fullName(student).toLowerCase().contains(searchTerm.toLowerCase()));
     }
 
-    private static String fullName(User user) {
-        return Stream.of(user.getFirstName(), user.getLastName()).filter(Objects::nonNull).collect(Collectors.joining(" "));
+    // the participant identifier is the username for individual participations and the team name for teams
+    private static String login(ParticipationDTO participation) {
+        if (participation.participantIdentifier() != null) {
+            return participation.participantIdentifier();
+        }
+
+        return participation.student() == null ? "Participation " + participation.id() : participation.student().login();
+    }
+
+    private static String fullName(UserDTO user) {
+        // newer artemis versions only send the full name, older ones the first and last name
+        if (user.name() != null) {
+            return user.name();
+        }
+
+        return Stream.of(user.firstName(), user.lastName()).filter(Objects::nonNull).collect(Collectors.joining(" "));
     }
 
     private static String describe(String login, String name) {
-        return name == null ? login : "%s (%s)".formatted(login, name);
+        return name == null || name.isBlank() ? login : "%s (%s)".formatted(login, name);
     }
 }
