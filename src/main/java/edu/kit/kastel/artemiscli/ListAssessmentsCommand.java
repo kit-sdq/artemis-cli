@@ -13,14 +13,7 @@ import edu.kit.kastel.sdq.artemis4j.grading.TextExercise;
 import edu.kit.kastel.sdq.artemis4j.grading.TextSubmission;
 import edu.kit.kastel.sdq.artemis4j.grading.User;
 import picocli.CommandLine;
-import tools.jackson.databind.SerializationFeature;
-import tools.jackson.databind.json.JsonMapper;
-import tools.jackson.dataformat.csv.CsvMapper;
 
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
@@ -50,15 +43,8 @@ public class ListAssessmentsCommand implements Command {
     @CommandLine.Option(names = {"--review"}, description = "Only show assessments that have a review round, these are the ones of the second correction round.")
     private boolean onlyReview;
 
-    @CommandLine.Option(names = {"--format"}, description = "The output format: ${COMPLETION-CANDIDATES}. Default: ${DEFAULT-VALUE}.")
-    private Format format = Format.TABLE;
-
-    @CommandLine.Option(names = {"--output"}, description = "Writes the output to this file instead of stdout.")
-    private Path outputFile;
-
-    private enum Format {
-        TABLE, JSON, CSV
-    }
+    @CommandLine.Mixin
+    private OutputOptions output;
 
     private record AssessmentRow(
         long assessmentId,
@@ -118,33 +104,7 @@ public class ListAssessmentsCommand implements Command {
             .sorted(Comparator.comparing(AssessmentRow::studentLogin))
             .toList();
 
-        this.write(this.serialize(rows));
-    }
-
-    private String serialize(List<AssessmentRow> rows) {
-        return switch (this.format) {
-            case TABLE -> toTable(rows);
-            case JSON -> JsonMapper.builder()
-                .enable(SerializationFeature.INDENT_OUTPUT)
-                .build()
-                .writeValueAsString(rows) + System.lineSeparator();
-            case CSV -> {
-                var mapper = new CsvMapper();
-                yield mapper.writer(mapper.schemaFor(AssessmentRow.class).withHeader()).writeValueAsString(rows);
-            }
-        };
-    }
-
-    private void write(String output) throws IOException {
-        if (this.outputFile != null) {
-            Files.writeString(this.outputFile, output);
-        } else if (this.format == Format.TABLE) {
-            System.out.print(output);
-        } else {
-            // JSON and CSV have to be UTF-8, independent of the console encoding
-            System.out.writeBytes(output.getBytes(StandardCharsets.UTF_8));
-            System.out.flush();
-        }
+        this.output.write(rows, AssessmentRow.class, ListAssessmentsCommand::toTable);
     }
 
     private static Stream<AssessmentRow> toRows(Submission submission, double maxPoints) {
