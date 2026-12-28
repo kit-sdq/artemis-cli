@@ -214,8 +214,8 @@ public class ListAssessmentsCommand implements Command {
             .map(row -> ROW_FORMAT.formatted(
                 row.assessmentId(),
                 row.submissionId(),
-                describe(row.studentLogin(), row.studentName()),
-                describe(row.assessorLogin(), row.assessorName()),
+                ArtemisUtil.describe(row.studentLogin(), row.studentName()),
+                ArtemisUtil.describe(row.assessorLogin(), row.assessorName()),
                 row.round(),
                 String.format(Locale.ROOT, "%.2f/%.2f", row.points(), row.maxPoints()),
                 row.assessmentDate() == null ? "no (locked)" : DATE_FORMAT.format(row.assessmentDate())
@@ -266,9 +266,5 @@ public class ListAssessmentsCommand implements Command {
         }
 
         return Stream.of(user.firstName(), user.lastName()).filter(Objects::nonNull).collect(Collectors.joining(" "));
-    }
-
-    private static String describe(String login, String name) {
-        return name == null || name.isBlank() ? login : "%s (%s)".formatted(login, name);
     }
 }
