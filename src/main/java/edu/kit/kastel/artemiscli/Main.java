@@ -14,7 +14,7 @@ import java.util.List;
 
 @CommandLine.Command(
     name = "artemis",
-    subcommands = {CloneCommand.class, ListLocksCommand.class, UnlockCommand.class, GradeTextAssignmentCommand.class, ShowRepositoryCommand.class, ListAssessmentsCommand.class},
+    subcommands = {CloneCommand.class, ListLocksCommand.class, UnlockCommand.class, GradeTextAssignmentCommand.class, ShowRepositoryCommand.class, ListAssessmentsCommand.class, ShowAssessmentCommand.class},
     description = "A command line tool for interacting with the Artemis API."
 )
 public final class Main implements Runnable{

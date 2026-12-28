@@ -13,6 +13,7 @@ The tool supports the following use-cases:
 - [x] Unlock all or specific locked submissions
 - [x] List repository urls for users/submissions
 - [x] List the manual assessments of an exercise
+- [x] Show the annotations of an assessment
 
 ## Building
 
@@ -68,6 +69,15 @@ $ java -jar artemis-cli.jar --course=1 --password=abc123 --username=uxxxx list-a
 ```
 
 The `--student` option is optional and accepts the username, the artemis id or a part of the name.
-With `--review` only the assessments that have a review round are listed.
+With `--review` only the assessments that have been changed in a review (that have suppressed annotations) are listed.
 
 With `--format=json` or `--format=csv` the assessments can be exported, and `--output=<file>` writes them into a file instead of stdout.
+
+## Showing an assessment
+
+The annotations of an assessment of a programming exercise can be shown like this, where `1234` is the assessment id from `list-assessments`:
+```bash
+$ java -jar artemis-cli.jar --course=1 --password=abc123 --username=uxxxx show-assessment --exercise=12 --config=config.json 1234
+```
+
+It supports `--format` and `--output` like `list-assessments`.
