@@ -37,7 +37,7 @@ public final class ArtemisUtil {
             .filter(exercise -> exerciseNames(exercise).contains(name.toLowerCase()))
             .findFirst()
             .orElseThrow(() -> new IllegalStateException("Failed to find exercise with name \"%s\", available: %s"
-                .formatted(name, available.stream().map(Exercise::getTitle).toList())));
+                .formatted(name, available.stream().map(exercise -> "\"%s\" (%d, \"%s\")".formatted(exercise.getTitle(), exercise.getId(), exercise.getShortName())).toList())));
     }
 
     private static Set<String> exerciseNames(Exercise exercise) {
