@@ -6,7 +6,9 @@ import edu.kit.kastel.sdq.artemis4j.grading.Exercise;
 import edu.kit.kastel.sdq.artemis4j.grading.ProgrammingExercise;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -47,6 +49,25 @@ public final class ArtemisUtil {
             .collect(Collectors.toSet());
     }
 
+
+    /**
+     * Maps the logins to the login with the full name. Unknown logins are not included.
+     */
+    static Map<String, String> describeUsers(Course course, Stream<String> logins) throws ArtemisNetworkException {
+        Map<String, String> users = new HashMap<>();
+        for (String login : logins.filter(Objects::nonNull).distinct().toList()) {
+            course.findUserByLogin(login).ifPresent(user -> {
+                String name = Stream.of(user.getFirstName(), user.getLastName()).filter(Objects::nonNull).collect(Collectors.joining(" "));
+                users.put(login, describe(login, name));
+            });
+        }
+
+        return users;
+    }
+
+    static String describe(String login, String name) {
+        return name == null || name.isBlank() ? login : "%s (%s)".formatted(login, name);
+    }
 
     public static List<ProgrammingExercise> listAllApplyingExercises(Course course, String exerciseName) throws ArtemisNetworkException {
         List<ProgrammingExercise> exercises = new ArrayList<>();

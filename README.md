@@ -90,3 +90,5 @@ $ java -jar artemis-cli.jar --course=1 --password=abc123 --username=uxxxx export
 ```
 
 It supports the `--student` and `--review` options of `list-assessments`.
+
+With `--diff` (also available for `show-assessment`) only the differences to the previous round are included: the second round is compared with the first, and with `--review` the review is compared with the second round.
