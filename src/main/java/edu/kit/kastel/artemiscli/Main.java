@@ -14,7 +14,7 @@ import java.util.List;
 
 @CommandLine.Command(
     name = "artemis",
-    subcommands = {CloneCommand.class, ListLocksCommand.class, UnlockCommand.class, GradeTextAssignmentCommand.class, ShowRepositoryCommand.class},
+    subcommands = {CloneCommand.class, ListLocksCommand.class, UnlockCommand.class, GradeTextAssignmentCommand.class, ShowRepositoryCommand.class, ListAssessmentsCommand.class},
     description = "A command line tool for interacting with the Artemis API."
 )
 public final class Main implements Runnable{
@@ -136,6 +136,7 @@ public final class Main implements Runnable{
     static void main(String[] args) {
         Main main = new Main();
         CommandLine commandLine = new CommandLine(main);
+        commandLine.setCaseInsensitiveEnumValuesAllowed(true);
         System.exit(commandLine.execute(args));
     }
 }
